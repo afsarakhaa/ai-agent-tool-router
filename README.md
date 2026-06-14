@@ -80,6 +80,7 @@ Backend (`backend/.env`, see [`.env.example`](.env.example)):
 | `OPENROUTER_API_KEY`  | optional | OpenRouter key for the LLM tool / LLM-based routing.   |
 | `OPENROUTER_MODEL`    | optional | LLM model id (default `google/gemini-flash-1.5`).      |
 | `DEFAULT_CITY`        | optional | City used when a weather query names none (default `Jakarta`). |
+| `CORS_ORIGINS`        | optional | Comma-separated allowed CORS origins (default `*`, allow all). |
 
 Frontend (`frontend/.env`):
 
