@@ -1,6 +1,7 @@
-// Text input + Send button. Submits on Enter, disabled while a request is
-// in flight.
+// Text input + circular send button. Submits on Enter, disabled while a
+// request is in flight.
 import { useState, type KeyboardEvent } from "react";
+import { ArrowUp } from "lucide-react";
 
 interface InputBarProps {
   onSend: (text: string) => void;
@@ -25,7 +26,7 @@ export default function InputBar({ onSend, disabled }: InputBarProps) {
   };
 
   return (
-    <div className="flex gap-2">
+    <div className="flex items-center gap-2">
       <input
         type="text"
         value={value}
@@ -34,14 +35,15 @@ export default function InputBar({ onSend, disabled }: InputBarProps) {
         disabled={disabled}
         placeholder="Ask about weather, math, or anything…"
         aria-label="Message"
-        className="flex-1 rounded-full border border-gray-300 px-4 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:bg-gray-100"
+        className="min-w-0 flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-slate-700 shadow-sm transition placeholder:text-slate-400 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:bg-slate-50"
       />
       <button
         onClick={submit}
         disabled={disabled || !value.trim()}
-        className="rounded-full bg-blue-600 px-5 py-2 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+        aria-label="Send message"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm transition hover:shadow-md active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:shadow-sm"
       >
-        Send
+        <ArrowUp className="h-5 w-5" strokeWidth={2.5} />
       </button>
     </div>
   );
