@@ -1,0 +1,14 @@
+# Keep the build context (and image) lean and secret-free.
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Never bake secrets into the image — env is injected at runtime by compose.
+.env
+
+Dockerfile
+.dockerignore

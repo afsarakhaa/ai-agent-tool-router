@@ -1,0 +1,32 @@
+# Full-stack orchestration: FastAPI backend + nginx-served React frontend.
+#
+#   docker compose up --build
+#   → frontend at http://localhost:5173, backend API at http://localhost:8000
+#
+# Backend keys are read from backend/.env if present; the app runs without them
+# (Weather falls back to a labelled mock, the LLM tool reports "not configured").
+
+services:
+  backend:
+    build: ./backend
+    container_name: ai-tool-router-backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: ./backend/.env
+        required: false
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # The browser calls the backend on the host's published port.
+        VITE_API_BASE_URL: http://localhost:8000
+    container_name: ai-tool-router-frontend
+    ports:
+      - "5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
