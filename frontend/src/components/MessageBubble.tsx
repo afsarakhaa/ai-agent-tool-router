@@ -4,6 +4,7 @@
 import { Bot, User } from "lucide-react";
 
 import type { Message } from "../types";
+import Markdown from "./Markdown";
 import ToolBadge from "./ToolBadge";
 
 function formatTime(timestamp: Date): string {
@@ -46,7 +47,11 @@ export default function MessageBubble({ message }: { message: Message }) {
               : "rounded-bl-md border border-slate-200 bg-white text-slate-700"
           }`}
         >
-          <p className="whitespace-pre-wrap break-words">{message.content}</p>
+          {isUser ? (
+            <p className="whitespace-pre-wrap break-words">{message.content}</p>
+          ) : (
+            <Markdown content={message.content} />
+          )}
         </div>
         <span className="mt-1 px-1 text-[10px] text-slate-400">
           {formatTime(message.timestamp)}

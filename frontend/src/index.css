@@ -30,3 +30,11 @@
 .chat-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Inline-code styling is reset inside fenced code blocks (handled by <pre>). */
+.md-body pre code {
+  background: transparent;
+  padding: 0;
+  font-size: inherit;
+  color: inherit;
+}
