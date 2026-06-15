@@ -3,9 +3,14 @@
 Primary path: ask the LLM to classify the query as ``weather``, ``math``, or
 ``llm``. If the LLM is unavailable or returns something unexpected, fall back
 to a deterministic rule-based classifier.
+
+``route()`` returns the chosen intent together with a short, human-readable
+reason for the choice (surfaced in the API and UI). ``classify()`` is kept as
+a thin, intent-only wrapper.
 """
 
 import re
+from dataclasses import dataclass
 
 from tools import llm_tool
 
@@ -37,21 +42,36 @@ _MATH_KEYWORDS = (
 )
 
 
-def classify_fallback(query: str) -> str:
-    """Rule-based classifier used when the LLM is unavailable."""
+@dataclass
+class Routing:
+    """The chosen tool plus a short, human-readable reason for the choice."""
+
+    intent: str
+    reasoning: str
+
+
+def _fallback_routing(query: str) -> Routing:
+    """Rule-based classification, using the matched signal as the explanation."""
     q = query.lower()
 
-    if any(keyword in q for keyword in _WEATHER_KEYWORDS):
-        return "weather"
+    for keyword in _WEATHER_KEYWORDS:
+        if keyword in q:
+            return Routing("weather", f"Matched the weather keyword “{keyword}”.")
 
-    if (
-        any(keyword in q for keyword in _MATH_KEYWORDS)
-        or _NUMERIC_EXPR.search(q)
-        or _PERCENT.search(q)
-    ):
-        return "math"
+    for keyword in _MATH_KEYWORDS:
+        if keyword in q:
+            return Routing("math", f"Matched the math keyword “{keyword}”.")
+    if _NUMERIC_EXPR.search(q):
+        return Routing("math", "Detected a numeric expression.")
+    if _PERCENT.search(q):
+        return Routing("math", "Detected a percentage.")
 
-    return "llm"
+    return Routing("llm", "General question — no math or weather signals detected.")
+
+
+def classify_fallback(query: str) -> str:
+    """Rule-based classifier used when the LLM is unavailable."""
+    return _fallback_routing(query).intent
 
 
 async def _classify_llm(query: str):
@@ -75,9 +95,19 @@ async def _classify_llm(query: str):
     return None
 
 
-async def classify(query: str) -> str:
-    """Classify a query's intent (LLM first, rule-based fallback)."""
+async def route(query: str) -> Routing:
+    """Classify a query's intent (LLM first, rule-based fallback) with a reason."""
     intent = await _classify_llm(query)
     if intent in VALID_INTENTS:
-        return intent
-    return classify_fallback(query)
+        signal = _fallback_routing(query)
+        # If the deterministic signal agrees, surface the concrete reason;
+        # otherwise note that the language model made the call.
+        if signal.intent == intent:
+            return Routing(intent, signal.reasoning)
+        return Routing(intent, f"Identified as a {intent} query by the language model.")
+    return _fallback_routing(query)
+
+
+async def classify(query: str) -> str:
+    """Classify a query's intent (LLM first, rule-based fallback)."""
+    return (await route(query)).intent

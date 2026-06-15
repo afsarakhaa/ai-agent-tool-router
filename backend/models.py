@@ -17,6 +17,11 @@ class QueryRequest(BaseModel):
         description="The user's natural-language query.",
         examples=["What's the weather today in Paris?"],
     )
+    stream: bool = Field(
+        False,
+        description="If true, POST /query responds with Server-Sent Events "
+        "(meta/delta/done) instead of a single JSON object.",
+    )
 
 
 class QueryResponse(BaseModel):
@@ -24,10 +29,12 @@ class QueryResponse(BaseModel):
 
     On success, ``result`` holds the tool output and ``error`` is omitted.
     On failure, ``tool_used`` is ``"unknown"`` and ``error`` carries a
-    friendly message.
+    friendly message. ``reasoning`` is a short explanation of why the router
+    chose ``tool_used`` (omitted on the error path).
     """
 
     query: str
     tool_used: ToolName
+    reasoning: Optional[str] = None
     result: Optional[str] = None
     error: Optional[str] = None

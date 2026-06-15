@@ -27,6 +27,11 @@ execution**.
   rendering, responsive (mobile + desktop), and conversation persisted to
   `localStorage`.
 - **Consistent JSON API** with sensible error handling.
+- **Live-streaming responses** — the LLM answer types in token-by-token over
+  Server-Sent Events (`POST /query` with `"stream": true`); the UI shows a
+  live cursor.
+- **Transparent routing** — every response includes a short reason for the tool
+  choice, surfaced under the badge in the UI.
 - **Dockerized** full stack and **unit-tested** routing logic.
 
 ## Tech stack
@@ -144,6 +149,7 @@ Response:
 {
   "query": "What's the weather today in Paris?",
   "tool_used": "weather",
+  "reasoning": "Matched the weather keyword “weather”.",
   "result": "It's 26°C and sunny in Paris."
 }
 ```
@@ -157,6 +163,27 @@ On failure, `tool_used` is `"unknown"` and an `error` field is included:
   "result": null,
   "error": "Could not process your query. Please try again."
 }
+```
+
+### Streaming mode (`POST /query` with `"stream": true`)
+
+For the live-typing UI, send `{"query": "...", "stream": true}` to the **same**
+`/query` endpoint and it responds with Server-Sent Events instead of JSON: a
+`meta` event (`tool_used` + `reasoning`), then one or more `delta` events with
+text (the LLM tool streams token-by-token), then `done`:
+
+```
+event: meta
+data: {"tool_used": "llm", "reasoning": "General question — no math or weather signals detected."}
+
+event: delta
+data: {"text": "The current president of France is "}
+
+event: delta
+data: {"text": "Emmanuel Macron."}
+
+event: done
+data: {}
 ```
 
 ### `GET /health`

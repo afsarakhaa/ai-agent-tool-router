@@ -1,6 +1,6 @@
 // A single chat row: avatar + bubble + timestamp. User messages are
 // right-aligned with a gradient bubble; assistant messages are left-aligned
-// with a tool badge above the content.
+// with a tool badge, the routing reason, and (while streaming) a live cursor.
 import { Bot, User } from "lucide-react";
 
 import type { Message } from "../types";
@@ -36,8 +36,13 @@ export default function MessageBubble({ message }: { message: Message }) {
 
       <div className={`flex max-w-[78%] flex-col ${isUser ? "items-end" : "items-start"}`}>
         {!isUser && message.tool_used && (
-          <div className="mb-1">
+          <div className="mb-1 flex flex-col items-start gap-1">
             <ToolBadge tool={message.tool_used} />
+            {message.reasoning && (
+              <span className="px-0.5 text-[11px] leading-snug text-slate-400">
+                {message.reasoning}
+              </span>
+            )}
           </div>
         )}
         <div
@@ -49,6 +54,11 @@ export default function MessageBubble({ message }: { message: Message }) {
         >
           {isUser ? (
             <p className="whitespace-pre-wrap break-words">{message.content}</p>
+          ) : message.streaming ? (
+            <p className="whitespace-pre-wrap break-words">
+              {message.content}
+              <span className="ml-0.5 inline-block h-3.5 w-[2px] -translate-y-px animate-pulse bg-slate-400 align-middle" />
+            </p>
           ) : (
             <Markdown content={message.content} />
           )}
