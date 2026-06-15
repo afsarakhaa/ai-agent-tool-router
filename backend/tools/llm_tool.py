@@ -6,7 +6,8 @@ Exposes:
 - ``run(query)`` — answers a user's general question (single retry on an empty
   response, graceful error handling).
 - ``stream(messages, ...)`` / ``stream_run(query)`` — token-by-token streaming
-  used by the ``POST /query/stream`` endpoint for the live-typing effect.
+  used by the streaming mode of ``POST /query`` (``"stream": true``) for the
+  live-typing effect.
 """
 
 import json
