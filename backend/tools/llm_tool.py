@@ -11,8 +11,12 @@ import os
 
 import httpx
 
+# Fixed OpenRouter endpoint — a stable third-party URL, not deployment-specific,
+# so it lives in code as a named constant rather than in the environment.
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = "google/gemini-flash-1.5"
+# Fallback model used only when OPENROUTER_MODEL is unset; the env var is the
+# source of truth (see ``complete`` below). Keep this a valid, current id.
+DEFAULT_MODEL = "google/gemini-2.5-flash-lite"
 
 SYSTEM_PROMPT = (
     "You are a helpful assistant. Answer the user's question concisely and "
