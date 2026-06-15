@@ -8,42 +8,84 @@ easy to see and demo.
 This simulates the core of an AI agent architecture: **intent routing + tool
 execution**.
 
+## Demo
+
+| Desktop                                     | Mobile                                    |
+| ------------------------------------------- | ----------------------------------------- |
+| ![Desktop UI](docs/screenshot-desktop.png)  | ![Mobile UI](docs/screenshot-mobile.png)  |
+
+## Features
+
+- **Intent routing** to three tools, robust to phrasing — an LLM-based
+  classifier with a deterministic keyword/regex fallback when the LLM is
+  unavailable.
+- **Weather tool** — current conditions via OpenWeatherMap (graceful labelled
+  mock when no API key is set).
+- **Math tool** — safe evaluation with `sympy` (never raw `eval()`).
+- **LLM tool** — open-ended answers via OpenRouter.
+- **Chat UI** — tool badges, loading indicator, friendly errors, Markdown
+  rendering, responsive (mobile + desktop), and conversation persisted to
+  `localStorage`.
+- **Consistent JSON API** with sensible error handling.
+- **Dockerized** full stack and **unit-tested** routing logic.
+
 ## Tech stack
 
-| Layer    | Technology                                   |
-| -------- | -------------------------------------------- |
-| Backend  | Python 3.11+, FastAPI                        |
-| Frontend | React, TypeScript, Tailwind CSS, Vite        |
-| LLM      | OpenRouter API (`google/gemini-flash-1.5`)   |
-| Weather  | OpenWeatherMap API (free tier)               |
-| Math     | Python `sympy` (no raw `eval()`)             |
-| Docker   | Docker + docker-compose                      |
-| Tests    | pytest (backend routing logic)               |
+| Layer    | Technology                                      |
+| -------- | ----------------------------------------------- |
+| Backend  | Python 3.11+, FastAPI                           |
+| Frontend | React, TypeScript, Tailwind CSS, Vite           |
+| LLM      | OpenRouter API (`google/gemini-2.5-flash-lite`) |
+| Weather  | OpenWeatherMap API (free tier)                  |
+| Math     | Python `sympy` (no raw `eval()`)                |
+| Docker   | Docker + Docker Compose                         |
+| Tests    | pytest (backend routing logic)                  |
 
 ## Project structure
 
 ```
 .
-├── backend/            # FastAPI app: router, tools, API layer
-│   ├── main.py         # App entry point (POST /query, GET /health, CORS)
-│   ├── router.py       # Intent classification (LLM + rule-based fallback)
-│   ├── models.py       # Pydantic request/response models
-│   ├── tools/          # weather.py, math_tool.py, llm_tool.py
-│   ├── tests/          # pytest unit tests for routing
+├── backend/             # FastAPI app: router, tools, API layer
+│   ├── main.py          # Entry point: POST /query, GET /health, CORS
+│   ├── router.py        # Intent classification (LLM + rule-based fallback)
+│   ├── models.py        # Pydantic request/response models
+│   ├── tools/           # weather.py, math_tool.py, llm_tool.py
+│   ├── tests/           # pytest unit tests for routing
+│   ├── Dockerfile
 │   └── requirements.txt
-├── frontend/           # Vite + React + TS chat UI
-├── .env.example        # Backend environment variables
-├── docker-compose.yml  # Full-stack orchestration (added in Phase 4)
-└── PRD.md              # Product requirements document
+├── frontend/            # Vite + React + TS chat UI
+│   ├── src/
+│   │   ├── components/  # ChatWindow, MessageBubble, ToolBadge, InputBar, …
+│   │   ├── hooks/       # useChat (state + API call + persistence)
+│   │   └── types/
+│   ├── Dockerfile       # multi-stage build → nginx
+│   └── nginx.conf
+├── docker-compose.yml   # Full-stack orchestration
+└── .env.example         # Backend environment variables
 ```
 
-## Prerequisites
+## Quick start (Docker)
+
+The fastest way to run the whole stack:
+
+```bash
+cp .env.example backend/.env   # optional: add your API keys
+docker compose up --build
+```
+
+- Frontend → http://localhost:5173
+- Backend  → http://localhost:8000 (interactive docs at `/docs`)
+
+> The app runs without any keys: the Weather tool returns a labelled mock and
+> the LLM tool reports it isn't configured. Add keys to `backend/.env` to enable
+> live weather and LLM answers.
+
+## Setup & run (local)
+
+### Prerequisites
 
 - Python 3.11+
 - Node.js 18+ and npm
-- (Optional) Docker + docker-compose
-
-## Setup & run (local)
 
 ### Backend
 
@@ -51,41 +93,39 @@ execution**.
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
-# Configure environment
-cp ../.env.example .env   # then fill in your API keys
-
+cp ../.env.example .env        # then fill in your API keys (optional)
 uvicorn main:app --reload --port 8000
 ```
 
-The API is now available at `http://localhost:8000` (interactive docs at
-`http://localhost:8000/docs`).
+API at `http://localhost:8000` (interactive docs at `/docs`).
 
 ### Frontend
 
 ```bash
 cd frontend
 npm install
-cp .env.example .env      # VITE_API_BASE_URL defaults to http://localhost:8000
+cp .env.example .env           # VITE_API_BASE_URL defaults to http://localhost:8000
 npm run dev
 ```
+
+UI at `http://localhost:5173`.
 
 ## Environment variables
 
 Backend (`backend/.env`, see [`.env.example`](.env.example)):
 
-| Variable              | Required | Description                                            |
-| --------------------- | -------- | ------------------------------------------------------ |
-| `OPENWEATHER_API_KEY` | optional | OpenWeatherMap key. Falls back to a mock if unset.     |
-| `OPENROUTER_API_KEY`  | optional | OpenRouter key for the LLM tool / LLM-based routing.   |
-| `OPENROUTER_MODEL`    | optional | LLM model id (default `google/gemini-flash-1.5`).      |
+| Variable              | Required | Description                                                    |
+| --------------------- | -------- | -------------------------------------------------------------- |
+| `OPENWEATHER_API_KEY` | optional | OpenWeatherMap key. Falls back to a mock if unset.             |
+| `OPENROUTER_API_KEY`  | optional | OpenRouter key for the LLM tool / LLM-based routing.           |
+| `OPENROUTER_MODEL`    | optional | LLM model id (default `google/gemini-2.5-flash-lite`).         |
 | `DEFAULT_CITY`        | optional | City used when a weather query names none (default `Jakarta`). |
-| `CORS_ORIGINS`        | optional | Comma-separated allowed CORS origins (default `*`, allow all). |
+| `CORS_ORIGINS`        | optional | Comma-separated allowed origins (default `*`).                 |
 
 Frontend (`frontend/.env`):
 
-| Variable            | Description                                  |
-| ------------------- | -------------------------------------------- |
+| Variable            | Description                                         |
+| ------------------- | --------------------------------------------------- |
 | `VITE_API_BASE_URL` | Backend base URL (default `http://localhost:8000`). |
 
 ## API reference
@@ -108,11 +148,47 @@ Response:
 }
 ```
 
+On failure, `tool_used` is `"unknown"` and an `error` field is included:
+
+```json
+{
+  "query": "...",
+  "tool_used": "unknown",
+  "result": null,
+  "error": "Could not process your query. Please try again."
+}
+```
+
 ### `GET /health`
 
 ```json
 { "status": "ok" }
 ```
+
+## Sample inputs & outputs
+
+| Query                             | `tool_used` | `result` (example)                                  |
+| --------------------------------- | ----------- | --------------------------------------------------- |
+| `What's the weather in Tokyo?`    | `weather`   | `It's 18°C and clear sky in Tokyo.`                 |
+| `What is 42 * 7?`                 | `math`      | `42 * 7 = 294`                                      |
+| `Calculate 15% of 200`            | `math`      | `15% of 200 = 30`                                   |
+| `What is 2 to the power of 10?`   | `math`      | `2 ** 10 = 1024`                                    |
+| `What is 5 / 0?`                  | `math`      | `Cannot divide by zero.`                            |
+| `Who is the president of France?` | `llm`       | `The current president of France is Emmanuel Macron.` |
+
+Weather and LLM results vary with live data; math is deterministic.
+
+## Routing logic
+
+1. **Primary — LLM classifier:** the query is sent to the LLM with a strict
+   prompt asking for exactly one of `weather`, `math`, or `llm`.
+2. **Fallback — rule-based:** if the LLM is unavailable (no key or an error), a
+   keyword + regex classifier decides. Ambiguous queries default to the LLM
+   tool.
+
+This keeps routing robust to phrasing while degrading gracefully without keys.
+All tool execution lives in the backend (`backend/tools/`); the frontend only
+calls the API and renders the response.
 
 ## Running tests
 
@@ -121,12 +197,9 @@ cd backend
 pytest
 ```
 
-## Development phases
+## Edge-case handling
 
-This project is built in phases (see `PRD.md` §10):
-
-1. **Project setup** — structure, scaffolding, env, git.
-2. **Backend core** — models, tools, router, API.
-3. **Frontend** — chat UI.
-4. **Docker** — containerization.
-5. **Testing, polish & docs**.
+- No city in a weather query → falls back to `DEFAULT_CITY`.
+- Division by zero / invalid expression → friendly math error message.
+- Empty query → `422` (request validation).
+- Unrecognized input → handled by the LLM tool.
