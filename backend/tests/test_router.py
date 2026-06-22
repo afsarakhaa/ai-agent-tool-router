@@ -84,7 +84,13 @@ def test_math_tool_no_expression():
         ("What's the weather in Tokyo?", "Tokyo"),
         ("Will it rain tomorrow in Bali?", "Bali"),
         ("weather in New York today", "New York"),
+        # Non-preposition phrasings (previously fell back to the default city):
+        ("how's chicago's weather?", "chicago"),
+        ("Chicago weather", "Chicago"),
+        ("weather Chicago", "Chicago"),
+        # No location mentioned -> no city extracted:
         ("What's the weather today?", None),
+        ("today's weather", None),
     ],
 )
 def test_extract_city(query, expected):
