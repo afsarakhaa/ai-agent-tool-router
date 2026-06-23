@@ -23,9 +23,9 @@ execution**.
   mock when no API key is set).
 - **Math tool** — safe evaluation with `sympy` (never raw `eval()`).
 - **LLM tool** — open-ended answers via OpenRouter.
-- **Chat UI** — tool badges, loading indicator, friendly errors, Markdown
-  rendering, responsive (mobile + desktop), and conversation persisted to
-  `localStorage`.
+- **Chat UI** — tool badges, loading indicator, friendly errors, Markdown +
+  LaTeX math rendering (KaTeX), responsive (mobile + desktop), and conversation
+  persisted to `localStorage`.
 - **Consistent JSON API** with sensible error handling.
 - **Live-streaming responses** — the LLM answer types in token-by-token over
   Server-Sent Events (`POST /query` with `"stream": true`); the UI shows a
