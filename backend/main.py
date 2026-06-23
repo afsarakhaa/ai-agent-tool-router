@@ -43,37 +43,36 @@ app.add_middleware(
 )
 
 
-async def _run_tool(intent: str, query: str) -> str:
-    """Execute the tool for an intent and return its (full) result string."""
-    if intent == "math":
-        return math_tool.run(query)
-    if intent == "weather":
-        return await weather.run(query)
-    return await llm_tool.run(query)
+async def _resolve(query: str):
+    """Decide the effective tool + reasoning, pre-computing non-LLM results.
+
+    Returns ``(tool_used, reasoning, result)`` where ``result`` is the final
+    text for math/weather, or ``None`` when the answer should come from the LLM
+    — either because the query routed to ``llm``, or because it routed to
+    ``math`` but nothing was calculable (graceful escalation).
+    """
+    routing = await route(query)
+
+    if routing.intent == "math":
+        result = math_tool.evaluate(query)
+        if result is not None:
+            return "math", routing.reasoning, result
+        # No calculable expression -> let the general LLM handle it.
+        return (
+            "llm",
+            "No calculable expression found — answered with the general LLM.",
+            None,
+        )
+
+    if routing.intent == "weather":
+        return "weather", routing.reasoning, await weather.run(query)
+
+    return "llm", routing.reasoning, None
 
 
 def _sse(event: str, data: dict) -> str:
     """Format a single Server-Sent Event."""
     return f"event: {event}\ndata: {json.dumps(data)}\n\n"
-
-
-async def _event_stream(query: str):
-    """Yield the response as SSE: a meta event, text delta(s), then done.
-
-    The LLM tool streams token-by-token; math/weather send a single delta.
-    """
-    try:
-        routing = await route(query)
-        yield _sse("meta", {"tool_used": routing.intent, "reasoning": routing.reasoning})
-        if routing.intent == "llm":
-            async for token in llm_tool.stream_run(query):
-                yield _sse("delta", {"text": token})
-        else:
-            yield _sse("delta", {"text": await _run_tool(routing.intent, query)})
-        yield _sse("done", {})
-    except Exception:
-        yield _sse("error", {"error": "Could not process your query. Please try again."})
-        yield _sse("done", {})
 
 
 @app.get("/")
@@ -93,8 +92,7 @@ async def handle_query(payload: QueryRequest):
     """Classify the query, run the matching tool, and return the result.
 
     Returns a structured JSON object by default. When the request body sets
-    ``"stream": true``, responds with Server-Sent Events (meta/delta/done) for
-    the UI's live-typing effect.
+    ``"stream": true``, responds with Server-Sent Events (meta/delta/done).
     """
     query = payload.query.strip()
 
@@ -106,12 +104,13 @@ async def handle_query(payload: QueryRequest):
         )
 
     try:
-        routing = await route(query)
-        result = await _run_tool(routing.intent, query)
+        tool_used, reasoning, result = await _resolve(query)
+        if result is None:  # LLM path (routed or escalated)
+            result = await llm_tool.run(query)
         return QueryResponse(
             query=query,
-            tool_used=routing.intent,
-            reasoning=routing.reasoning,
+            tool_used=tool_used,
+            reasoning=reasoning,
             result=result,
         )
     except Exception:
@@ -121,3 +120,22 @@ async def handle_query(payload: QueryRequest):
             result=None,
             error="Could not process your query. Please try again.",
         )
+
+
+async def _event_stream(query: str):
+    """SSE generator: a meta event, then text delta(s), then done.
+
+    The LLM path streams token-by-token; math/weather send a single delta.
+    """
+    try:
+        tool_used, reasoning, result = await _resolve(query)
+        yield _sse("meta", {"tool_used": tool_used, "reasoning": reasoning})
+        if result is not None:
+            yield _sse("delta", {"text": result})
+        else:  # LLM path (routed or escalated) -> stream tokens
+            async for token in llm_tool.stream_run(query):
+                yield _sse("delta", {"text": token})
+        yield _sse("done", {})
+    except Exception:
+        yield _sse("error", {"error": "Could not process your query. Please try again."})
+        yield _sse("done", {})

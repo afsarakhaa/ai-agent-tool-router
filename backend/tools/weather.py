@@ -3,12 +3,14 @@
 City extraction is layered, mirroring the router's LLM-first / rule-fallback
 design:
 
-1. a deterministic regex that handles the common shapes — "weather in X",
-   "X's weather", "X weather", and "weather X";
-2. an LLM-based fallback for less direct phrasings the regex can't catch.
+1. a deterministic regex for the reliable "weather in X" / "X's weather" shapes;
+2. an LLM-based step for anything else (multi-word or accented cities, indirect
+   phrasings) — used before the single-token adjacent regex so cases like
+   "New York weather" or "São Paulo weather" resolve correctly;
+3. the single-token adjacent regex as a no-API-key fallback.
 
-If neither finds a location, it falls back to ``DEFAULT_CITY``. When no API key
-is configured (or the API call fails), it returns a clearly-labelled mock.
+If no location is found it falls back to ``DEFAULT_CITY``. When no API key is
+configured (or the call fails), it returns a clearly-labelled mock.
 """
 
 import os
@@ -20,11 +22,11 @@ from tools import llm_tool
 
 OWM_URL = "https://api.openweathermap.org/data/2.5/weather"
 
-# "weather in Tokyo", "forecast for New York", "rain at Bali"
+# "weather in Tokyo", "forecast for New York", "rain at Bali" (multi-word OK).
 _CITY_RE = re.compile(r"\b(?:in|for|at|near)\s+([a-zA-Z][a-zA-Z .'\-]*)", re.IGNORECASE)
-# "Chicago's weather", "Chicago weather" — a city placed right before "weather"
+# "Chicago's weather", "Chicago weather" — single token directly before "weather".
 _BEFORE_WEATHER_RE = re.compile(r"([a-zA-Z][a-zA-Z.\-]*)(?:'s)?\s+weather\b", re.IGNORECASE)
-# "weather Chicago", "weather of Chicago" — a city placed right after "weather"
+# "weather Chicago", "weather of Chicago" — single token directly after "weather".
 _AFTER_WEATHER_RE = re.compile(r"\bweather\s+(?:of\s+)?([a-zA-Z][a-zA-Z.\-]*)", re.IGNORECASE)
 
 # Trailing time/filler words that are not part of a city name.
@@ -33,7 +35,7 @@ _TRAILING = re.compile(
     re.IGNORECASE,
 )
 
-# Words that are never a city — so "the weather", "today's weather" extract nothing.
+# Words that are never a city — so "the weather", "today's weather" yield nothing.
 _STOPWORDS = {
     "the", "a", "an", "my", "your", "our", "this", "that", "today", "todays",
     "tomorrow", "tonight", "now", "current", "currently", "local", "is", "it",
@@ -56,12 +58,15 @@ def _clean(raw: str):
     return city
 
 
-def _extract_city(query: str):
-    """Pull a city from the query with deterministic patterns, or ``None``.
+def _match_prepositional(query: str):
+    """Reliable, multi-word capture: 'in/for/at/near X'."""
+    match = _CITY_RE.search(query)
+    return _clean(match.group(1)) if match else None
 
-    Tries, in order: "in/for/at/near X" -> "X('s) weather" -> "weather X".
-    """
-    for pattern in (_CITY_RE, _BEFORE_WEATHER_RE, _AFTER_WEATHER_RE):
+
+def _match_adjacent(query: str):
+    """Single-token capture next to 'weather' (no-key fallback)."""
+    for pattern in (_BEFORE_WEATHER_RE, _AFTER_WEATHER_RE):
         match = pattern.search(query)
         if match:
             city = _clean(match.group(1))
@@ -70,8 +75,13 @@ def _extract_city(query: str):
     return None
 
 
+def _extract_city(query: str):
+    """Deterministic city extraction (preposition first, then adjacent)."""
+    return _match_prepositional(query) or _match_adjacent(query)
+
+
 async def _extract_city_llm(query: str):
-    """LLM fallback for phrasings the regex misses; ``None`` on any failure."""
+    """LLM extraction for phrasings the preposition regex misses; ``None`` on failure."""
     try:
         raw = await llm_tool.complete(
             [
@@ -100,8 +110,12 @@ def _mock(city: str) -> str:
 
 async def run(query: str) -> str:
     """Return a human-readable current-weather string for the query's city."""
-    city = _extract_city(query) or await _extract_city_llm(query)
-    city = city or os.getenv("DEFAULT_CITY", "Jakarta")
+    city = (
+        _match_prepositional(query)        # reliable, multi-word
+        or await _extract_city_llm(query)  # robust for "New York weather", etc.
+        or _match_adjacent(query)          # deterministic no-key fallback
+        or os.getenv("DEFAULT_CITY", "Jakarta")
+    )
 
     api_key = os.getenv("OPENWEATHER_API_KEY", "").strip()
     if not api_key:

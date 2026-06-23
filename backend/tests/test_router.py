@@ -76,6 +76,14 @@ def test_math_tool_no_expression():
     )
 
 
+@pytest.mark.parametrize("query", ["what is 17?", "the number 42", "100"])
+def test_math_tool_rejects_bare_number(query):
+    # A lone number is not a calculation -> evaluate() returns None so the API
+    # can escalate to the LLM; run() surfaces the friendly message.
+    assert math_tool.evaluate(query) is None
+    assert math_tool.run(query) == "Could not extract a math expression from your query."
+
+
 # --- Weather city extraction ------------------------------------------------
 
 @pytest.mark.parametrize(

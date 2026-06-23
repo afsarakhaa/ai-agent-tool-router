@@ -1,16 +1,36 @@
-"""Math Tool — safe expression evaluation via sympy (never raw ``eval()``).
+"""Math Tool — safe expression evaluation via SymPy (never raw ``eval()``).
 
-The tool turns a natural-language math query into a sympy-parseable
-expression, evaluates it, and returns a ``"<expression> = <result>"`` string.
+Turns a natural-language math query into a SymPy-parseable expression and
+evaluates it. Per SymPy's own guidance, user input is parsed with
+``parse_expr`` and a **restricted namespace** (only numbers, the basic
+operators, and ``sqrt`` are reachable) rather than ``sympify``/``eval`` — so no
+arbitrary names or functions can be evaluated.
 
 Supported: ``+ - * / ** %``, ``sqrt()``, "X% of Y", "to the power of",
-"squared"/"cubed", "divided by"/"times"/"plus"/"minus", and basic algebra.
+"squared"/"cubed", "divided by"/"times"/"plus"/"minus".
+
+``evaluate()`` returns ``None`` when there is nothing to compute (no expression,
+a bare number, or an unparseable string); callers can then escalate to the LLM.
+``run()`` is the user-facing wrapper with a friendly fallback message.
 """
 
 import re
+from tokenize import TokenError
 
-from sympy import sympify
+from sympy import Float, Integer, Rational, Symbol, sqrt
 from sympy.core.sympify import SympifyError
+from sympy.parsing.sympy_parser import parse_expr, standard_transformations
+
+# Restricted namespace given to the parser: the number/symbol constructors its
+# transformations need, plus sqrt as the only callable. No other SymPy function
+# is reachable, and the input is already whitelisted to digits/operators/sqrt.
+_ALLOWED_NAMES = {
+    "Integer": Integer,
+    "Float": Float,
+    "Rational": Rational,
+    "Symbol": Symbol,
+    "sqrt": sqrt,
+}
 
 # --- Natural-language patterns handled before generic extraction -------------
 
@@ -38,10 +58,12 @@ _WORD_OPS = [
 
 # Characters that make up an evaluable expression (plus the letters of "sqrt").
 _KEEP = re.compile(r"[^0-9.+\-*/%()sqrt ]")
+# A bare number (optionally signed/decimal) is not a calculation.
+_LONE_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 def _extract(query: str):
-    """Return ``(display, eval_expr)`` or ``None`` if no expression is found."""
+    """Return ``(display, eval_expr)`` or ``None`` if no real expression is found."""
     q = query.strip().lower().replace("^", "**")
 
     # Percentage: keep a friendly display string.
@@ -69,6 +91,9 @@ def _extract(query: str):
 
     if not re.search(r"\d", q):
         return None
+    # A bare number ("100", "-5") is not something to "calculate".
+    if _LONE_NUMBER.fullmatch(q.replace(" ", "")):
+        return None
     return q, q
 
 
@@ -82,31 +107,43 @@ def _format_number(value) -> str:
     return f"{f:.6f}".rstrip("0").rstrip(".")
 
 
-def run(query: str) -> str:
-    """Evaluate the math expression in ``query`` and return a result string."""
+def evaluate(query: str):
+    """Evaluate the math in ``query``.
+
+    Returns the result string (including "Cannot divide by zero." for a valid
+    division by zero), or ``None`` when there is nothing computable — letting
+    the caller escalate to the LLM.
+    """
     extracted = _extract(query)
     if not extracted:
-        return "Could not extract a math expression from your query."
+        return None
 
     display, expr_str = extracted
     try:
-        expr = sympify(expr_str, evaluate=True)
+        # parse_expr with a restricted namespace — the safe path for user input.
+        expr = parse_expr(
+            expr_str,
+            global_dict=_ALLOWED_NAMES,
+            transformations=standard_transformations,
+            evaluate=True,
+        )
     except ZeroDivisionError:
         return "Cannot divide by zero."
-    except (SympifyError, SyntaxError, TypeError, ValueError):
-        return "Invalid mathematical expression."
-
-    # Keep symbolic results as-is (basic algebra, e.g. "x + x = 2*x").
-    if getattr(expr, "free_symbols", set()):
-        return f"{display} = {expr}"
+    except (SympifyError, SyntaxError, TokenError, TypeError, ValueError):
+        return None
 
     # Division by zero surfaces as a non-finite value (e.g. sympy's zoo/oo).
     if expr.is_finite is False:
         return "Cannot divide by zero."
-    if expr.is_finite is None:  # e.g. nan
-        return "Invalid mathematical expression."
+    if expr.is_finite is None:  # e.g. nan / symbolic
+        return None
 
     try:
         return f"{display} = {_format_number(expr)}"
     except (TypeError, ValueError):
-        return "Invalid mathematical expression."
+        return None
+
+
+def run(query: str) -> str:
+    """User-facing wrapper: a friendly message when nothing is computable."""
+    return evaluate(query) or "Could not extract a math expression from your query."
