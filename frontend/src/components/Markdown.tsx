@@ -2,6 +2,9 @@
 // lists, links, etc.). react-markdown does not render raw HTML by default, so
 // this is XSS-safe. Element styles are tuned to sit nicely inside a chat bubble.
 import ReactMarkdown, { type Components } from "react-markdown";
+import rehypeKatex from "rehype-katex";
+import remarkMath from "remark-math";
+import "katex/dist/katex.min.css"; // rehype-katex does not import the CSS itself
 
 const COMPONENTS: Components = {
   p: ({ children }) => <p className="mb-2 break-words last:mb-0">{children}</p>,
@@ -47,7 +50,13 @@ const COMPONENTS: Components = {
 export default function Markdown({ content }: { content: string }) {
   return (
     <div className="md-body">
-      <ReactMarkdown components={COMPONENTS}>{content}</ReactMarkdown>
+      <ReactMarkdown
+        components={COMPONENTS}
+        remarkPlugins={[remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+      >
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }

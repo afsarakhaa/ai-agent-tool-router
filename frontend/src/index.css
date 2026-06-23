@@ -38,3 +38,10 @@
   font-size: inherit;
   color: inherit;
 }
+
+/* KaTeX: keep wide display formulas scrollable instead of overflowing the bubble. */
+.md-body .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin: 0.5rem 0;
+}
