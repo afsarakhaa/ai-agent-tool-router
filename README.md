@@ -16,9 +16,10 @@ execution**.
 
 ## Features
 
-- **Intent routing** to three tools, robust to phrasing — an LLM-based
-  classifier with a deterministic keyword/regex fallback when the LLM is
-  unavailable.
+- **Flexible queries** — both intent *classification* and parameter
+  *extraction* (the weather city, the math expression) are LLM-first, so
+  rephrasings work without fixed templates; a deterministic keyword/regex
+  layer takes over when the LLM is unavailable.
 - **Weather tool** — current conditions via OpenWeatherMap (graceful labelled
   mock when no API key is set).
 - **Math tool** — safe evaluation with `sympy` (never raw `eval()`).
@@ -205,15 +206,27 @@ data: {}
 
 Weather and LLM results vary with live data; math is deterministic.
 
-## Routing logic
+## Routing logic & query flexibility
 
-1. **Primary — LLM classifier:** the query is sent to the LLM with a strict
-   prompt asking for exactly one of `weather`, `math`, or `llm`.
-2. **Fallback — rule-based:** if the LLM is unavailable (no key or an error), a
-   keyword + regex classifier decides. Ambiguous queries default to the LLM
-   tool.
+Both **intent routing** and **parameter extraction** are LLM-first, so the app
+responds to natural phrasing rather than fixed templates:
 
-This keeps routing robust to phrasing while degrading gracefully without keys.
+1. **Intent — LLM classifier:** the query is sent to the LLM with a strict
+   prompt asking for exactly one of `weather`, `math`, or `llm`. A deterministic
+   keyword/regex classifier takes over only if the LLM is unavailable; ambiguous
+   queries default to the LLM tool.
+2. **Weather — LLM-first city extraction:** the city is pulled from the query by
+   the LLM (handles `how's Chicago's weather?`, `what's it like in São Paulo`,
+   `weather where the Red Sox play`); a preposition/adjacent regex is the no-key
+   fallback, and `DEFAULT_CITY` the last resort.
+3. **Math — LLM-normalized, SymPy-computed:** common shapes are matched directly;
+   any other phrasing (`seven times eight`, `half of 50`) is rewritten to a plain
+   arithmetic expression by the LLM and then evaluated by SymPy — so
+   understanding is flexible while the arithmetic stays deterministic and safe.
+4. **Graceful escalation:** a query routed to math with nothing calculable falls
+   back to the general LLM instead of dead-ending.
+
+This keeps the app robust to phrasing while degrading gracefully without keys.
 All tool execution lives in the backend (`backend/tools/`); the frontend only
 calls the API and renders the response.
 

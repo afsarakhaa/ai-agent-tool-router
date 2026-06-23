@@ -54,10 +54,14 @@ async def _resolve(query: str):
     routing = await route(query)
 
     if routing.intent == "math":
+        # Deterministic patterns first, then an LLM-normalized expression (still
+        # computed by SymPy) so any phrasing works; escalate only if neither
+        # yields something calculable.
         result = math_tool.evaluate(query)
+        if result is None:
+            result = await math_tool.evaluate_llm(query)
         if result is not None:
             return "math", routing.reasoning, result
-        # No calculable expression -> let the general LLM handle it.
         return (
             "llm",
             "No calculable expression found — answered with the general LLM.",

@@ -1,16 +1,16 @@
 """Weather Tool — current weather via the OpenWeatherMap API.
 
-City extraction is layered, mirroring the router's LLM-first / rule-fallback
-design:
+City extraction is LLM-first, mirroring the router's design, so the tool
+understands any phrasing rather than fixed templates:
 
-1. a deterministic regex for the reliable "weather in X" / "X's weather" shapes;
-2. an LLM-based step for anything else (multi-word or accented cities, indirect
-   phrasings) — used before the single-token adjacent regex so cases like
-   "New York weather" or "São Paulo weather" resolve correctly;
-3. the single-token adjacent regex as a no-API-key fallback.
+1. an LLM step extracts the location from the query ("how's Chicago's weather?",
+   "what's it like in São Paulo", "weather where the Red Sox play");
+2. a deterministic regex (preposition, then single-token-adjacent) is the
+   no-API-key fallback used when the LLM is unavailable;
+3. ``DEFAULT_CITY`` is the last resort when no location is found.
 
-If no location is found it falls back to ``DEFAULT_CITY``. When no API key is
-configured (or the call fails), it returns a clearly-labelled mock.
+When no weather API key is configured (or the call fails), it returns a
+clearly-labelled mock.
 """
 
 import os
@@ -43,9 +43,9 @@ _STOPWORDS = {
 }
 
 _CITY_EXTRACT_SYSTEM = (
-    "Extract the city or location name from the user's weather question. "
-    "Respond with ONLY the location name, nothing else. "
-    "If no specific location is mentioned, respond with exactly: NONE"
+    "Extract the city or location from the user's weather question. "
+    "Respond with ONLY the city name — no country, state, punctuation, or extra "
+    "words. If no specific location is mentioned, respond with exactly: NONE"
 )
 
 
@@ -94,6 +94,8 @@ async def _extract_city_llm(query: str):
     except (llm_tool.LLMUnavailable, httpx.HTTPError, KeyError, IndexError, ValueError):
         return None
     city = raw.strip().strip(".'\"").strip()
+    # Keep only the city, dropping any ", Country" / ", State" the model adds.
+    city = city.split(",")[0].strip()
     # Reject empty / explicit "NONE" / sentence-like replies.
     if not city or city.upper() == "NONE" or len(city) > 40 or "\n" in city:
         return None
@@ -111,9 +113,8 @@ def _mock(city: str) -> str:
 async def run(query: str) -> str:
     """Return a human-readable current-weather string for the query's city."""
     city = (
-        _match_prepositional(query)        # reliable, multi-word
-        or await _extract_city_llm(query)  # robust for "New York weather", etc.
-        or _match_adjacent(query)          # deterministic no-key fallback
+        await _extract_city_llm(query)     # primary: robust to any phrasing
+        or _extract_city(query)            # deterministic no-key fallback
         or os.getenv("DEFAULT_CITY", "Jakarta")
     )
 

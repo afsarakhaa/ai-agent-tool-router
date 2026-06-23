@@ -9,17 +9,23 @@ arbitrary names or functions can be evaluated.
 Supported: ``+ - * / ** %``, ``sqrt()``, "X% of Y", "to the power of",
 "squared"/"cubed", "divided by"/"times"/"plus"/"minus".
 
-``evaluate()`` returns ``None`` when there is nothing to compute (no expression,
-a bare number, or an unparseable string); callers can then escalate to the LLM.
-``run()`` is the user-facing wrapper with a friendly fallback message.
+Two extraction paths feed the same safe evaluator: ``evaluate()`` matches common
+patterns deterministically, and ``evaluate_llm()`` lets the LLM rewrite any other
+phrasing ("seven times eight", "half of 50") into a plain expression — SymPy
+still does the actual arithmetic, so results stay deterministic and safe. Both
+return ``None`` when there is nothing to compute, so callers can escalate to the
+general LLM. ``run()`` is the user-facing wrapper with a friendly fallback.
 """
 
 import re
 from tokenize import TokenError
 
+import httpx
 from sympy import Float, Integer, Rational, Symbol, sqrt
 from sympy.core.sympify import SympifyError
 from sympy.parsing.sympy_parser import parse_expr, standard_transformations
+
+from tools import llm_tool
 
 # Restricted namespace given to the parser: the number/symbol constructors its
 # transformations need, plus sqrt as the only callable. No other SymPy function
@@ -60,6 +66,15 @@ _WORD_OPS = [
 _KEEP = re.compile(r"[^0-9.+\-*/%()sqrt ]")
 # A bare number (optionally signed/decimal) is not a calculation.
 _LONE_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+# Used by evaluate_llm: ask the model to normalize any phrasing to an expression.
+_NORMALIZE_SYSTEM = (
+    "Convert the user's question into a single arithmetic expression. "
+    "Use ONLY digits, the operators + - * / ** %, parentheses, and sqrt(). "
+    "Do not compute the answer and do not add any words. "
+    "Respond with ONLY the expression. "
+    "If the question is not a calculation, respond with exactly: NONE"
+)
 
 
 def _extract(query: str):
@@ -107,20 +122,14 @@ def _format_number(value) -> str:
     return f"{f:.6f}".rstrip("0").rstrip(".")
 
 
-def evaluate(query: str):
-    """Evaluate the math in ``query``.
+def _compute(display: str, expr_str: str):
+    """Safely evaluate ``expr_str`` and format it as ``display = result``.
 
-    Returns the result string (including "Cannot divide by zero." for a valid
-    division by zero), or ``None`` when there is nothing computable — letting
-    the caller escalate to the LLM.
+    Uses ``parse_expr`` with a restricted namespace — the safe path for user
+    input. Returns the result string, ``"Cannot divide by zero."``, or ``None``
+    when the expression is unparseable or not a finite number.
     """
-    extracted = _extract(query)
-    if not extracted:
-        return None
-
-    display, expr_str = extracted
     try:
-        # parse_expr with a restricted namespace — the safe path for user input.
         expr = parse_expr(
             expr_str,
             global_dict=_ALLOWED_NAMES,
@@ -142,6 +151,54 @@ def evaluate(query: str):
         return f"{display} = {_format_number(expr)}"
     except (TypeError, ValueError):
         return None
+
+
+def evaluate(query: str):
+    """Deterministic path: evaluate common math patterns in ``query``.
+
+    Returns the result string (including "Cannot divide by zero." for a valid
+    division by zero), or ``None`` when nothing matches — letting the caller try
+    ``evaluate_llm`` or escalate to the general LLM.
+    """
+    extracted = _extract(query)
+    if not extracted:
+        return None
+    display, expr_str = extracted
+    return _compute(display, expr_str)
+
+
+async def evaluate_llm(query: str):
+    """Flexible path: let the LLM rewrite any phrasing as an arithmetic
+    expression, then evaluate it with SymPy.
+
+    Understanding is delegated to the LLM, but the computation stays in SymPy —
+    so the result is deterministic and safe, never the model's own arithmetic.
+    Returns the result string, or ``None`` to let the caller escalate to the
+    general LLM.
+    """
+    try:
+        raw = await llm_tool.complete(
+            [
+                {"role": "system", "content": _NORMALIZE_SYSTEM},
+                {"role": "user", "content": query},
+            ],
+            temperature=0,
+            max_tokens=40,
+        )
+    except (llm_tool.LLMUnavailable, httpx.HTTPError, KeyError, IndexError, ValueError):
+        return None
+
+    expr = raw.strip().replace("^", "**")
+    if not expr or expr.upper() == "NONE" or "\n" in expr:
+        return None
+    # Whitelist to arithmetic characters, then reject anything that still holds
+    # words (beyond the "sqrt" function), is empty, or is just a bare number.
+    expr = re.sub(r"\s+", " ", _KEEP.sub(" ", expr)).strip()
+    if re.search(r"[a-z]", expr.replace("sqrt", ""), re.IGNORECASE):
+        return None
+    if not re.search(r"\d", expr) or _LONE_NUMBER.fullmatch(expr.replace(" ", "")):
+        return None
+    return _compute(expr, expr)
 
 
 def run(query: str) -> str:

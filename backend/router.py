@@ -17,12 +17,15 @@ from tools import llm_tool
 VALID_INTENTS = ("weather", "math", "llm")
 
 _CLASSIFIER_SYSTEM = (
-    "You are an intent classifier for an AI agent. Given a user query, respond "
-    "with exactly one word: weather, math, or llm.\n"
-    "Rules:\n"
-    "- weather: any query about temperature, forecast, climate, or weather conditions\n"
-    "- math: any query involving arithmetic, calculations, or numerical expressions\n"
-    "- llm: all other general knowledge or open-ended questions\n"
+    "You are an intent classifier for an AI agent. Read the user's query and "
+    "respond with exactly one word — weather, math, or llm — based on what the "
+    "user wants, regardless of how it is phrased.\n"
+    "- weather: current conditions, temperature, forecast, climate, rain, etc. "
+    'for a place (e.g. "is it chilly in Oslo", "do I need an umbrella in '
+    'London", "how is it looking outside in Cairo").\n'
+    "- math: anything needing a calculation or evaluating a numeric expression "
+    '(e.g. "what is 12 times 9", "half of 50", "15 percent of 200").\n'
+    "- llm: every other general-knowledge, explanatory, or open-ended question.\n"
     "Respond with only the single word, nothing else."
 )
 
